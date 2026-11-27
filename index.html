@@ -1,78 +1,204 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Live GPS Tracker</title>
+  <title>My Maps - Live GPS & Navigation</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
   <style>
-    body { margin: 0; font-family: sans-serif; }
-    #map { height: 85vh; width: 100%; }
-    #dashboard {
-      height: 15vh; padding: 10px 20px; background: #111; color: #0f0;
-      display: flex; justify-content: space-around; align-items: center;
-      font-family: monospace; font-size: 14px;
+    body { margin: 0; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+    #map { height: 100vh; width: 100%; }
+
+    /* Floating Google Maps-style Search Bar */
+    #search-box {
+      position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; display: flex; gap: 6px;
+      background: white; padding: 8px 12px; border-radius: 24px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3); width: 90%; max-width: 420px;
     }
+    #search-input {
+      border: none; outline: none; flex: 1; font-size: 15px; padding-left: 6px;
+    }
+    .btn {
+      background: #1a73e8; color: white; border: none; border-radius: 18px;
+      padding: 6px 14px; font-weight: bold; cursor: pointer; font-size: 13px;
+    }
+    .btn:hover { background: #1557b0; }
+
+    /* Floating Controls (Recenter & Satellite Toggle) */
+    #controls {
+      position: absolute; bottom: 85px; right: 15px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .fab {
+      background: white; border: none; border-radius: 50%; width: 44px; height: 44px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3); font-size: 18px; cursor: pointer;
+    }
+
+    /* Bottom Telemetry & Route Info Bar */
+    #dashboard {
+      position: absolute; bottom: 0; width: 100%; z-index: 1000;
+      background: rgba(20, 20, 20, 0.92); color: #fff;
+      padding: 12px 16px; box-sizing: border-box;
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 13px;
+    }
+    .highlight { color: #4fc3f7; font-weight: bold; }
+    .leaflet-routing-container { display: none; } /* Hides bulky default panel */
   </style>
 </head>
 <body>
 
+  <!-- Search Bar -->
+  <div id="search-box">
+    <input id="search-input" type="text" placeholder="Search place or click map to navigate..." />
+    <button class="btn" onclick="searchPlace()">Go</button>
+    <button class="btn" style="background:#555;" onclick="clearRoute()">Clear</button>
+  </div>
+
+  <!-- Map Canvas -->
   <div id="map"></div>
+
+  <!-- Floating Action Buttons -->
+  <div id="controls">
+    <button class="fab" title="Switch Map / Satellite" onclick="toggleLayer()">🛰️</button>
+    <button class="fab" title="Recenter on Me" onclick="recenter()">🎯</button>
+  </div>
+
+  <!-- Bottom Live Bar -->
   <div id="dashboard">
-    <div>LAT: <span id="lat">--</span></div>
-    <div>LNG: <span id="lng">--</span></div>
-    <div>SPEED: <span id="speed">0</span> km/h</div>
-    <div>ACCURACY: <span id="acc">--</span> m</div>
+    <div>Speed: <span id="speed" class="highlight">0.0</span> km/h</div>
+    <div id="route-info">Tap anywhere on map to get directions</div>
+    <div>Accuracy: <span id="acc" class="highlight">--</span> m</div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
   <script>
-    const map = L.map('map').setView([0, 0], 2);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap'
-    }).addTo(map);
+    // 1. Map Layers (Street vs. Satellite)
+    const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap'
+    });
+    const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19, attribution: '© Esri'
+    });
 
-    let marker = null;
-    let accuracyCircle = null;
-    const pathCoords = [];
-    const pathLine = L.polyline([], { color: 'blue', weight: 4 }).addTo(map);
+    const map = L.map('map', { zoomControl: false, layers: [streetLayer] }).setView([0, 0], 2);
+    let isSatellite = false;
 
+    let userLat = null, userLng = null;
+    let userMarker = null, accuracyCircle = null, routingControl = null;
+    let autoFollow = true;
+
+    // 2. Live GPS Tracking
     if ('geolocation' in navigator) {
       navigator.geolocation.watchPosition(
-        (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
-          const accuracy = position.coords.accuracy;
-          const speedKmh = position.coords.speed ? (position.coords.speed * 3.6).toFixed(1) : '0.0';
+        (pos) => {
+          userLat = pos.coords.latitude;
+          userLng = pos.coords.longitude;
+          const acc = Math.round(pos.coords.accuracy);
+          const speed = pos.coords.speed ? (pos.coords.speed * 3.6).toFixed(1) : '0.0';
 
-          document.getElementById('lat').textContent = lat.toFixed(5);
-          document.getElementById('lng').textContent = lng.toFixed(5);
-          document.getElementById('speed').textContent = speedKmh;
-          document.getElementById('acc').textContent = Math.round(accuracy);
+          document.getElementById('speed').textContent = speed;
+          document.getElementById('acc').textContent = acc;
 
-          if (!marker) {
-            marker = L.marker([lat, lng]).addTo(map).bindPopup('You are here').openPopup();
-            accuracyCircle = L.circle([lat, lng], { radius: accuracy }).addTo(map);
-            map.setView([lat, lng], 16);
+          if (!userMarker) {
+            userMarker = L.circleMarker([userLat, userLng], {
+              radius: 9, fillColor: '#1a73e8', color: '#fff', weight: 3, fillOpacity: 1
+            }).addTo(map).bindPopup('You');
+            accuracyCircle = L.circle([userLat, userLng], {
+              radius: acc, color: '#1a73e8', fillOpacity: 0.12, weight: 1
+            }).addTo(map);
+            map.setView([userLat, userLng], 16);
           } else {
-            marker.setLatLng([lat, lng]);
-            accuracyCircle.setLatLng([lat, lng]).setRadius(accuracy);
-            map.panTo([lat, lng]);
+            userMarker.setLatLng([userLat, userLng]);
+            accuracyCircle.setLatLng([userLat, userLng]).setRadius(acc);
+            if (autoFollow) map.panTo([userLat, userLng]);
           }
-
-          pathCoords.push([lat, lng]);
-          pathLine.setLatLngs(pathCoords);
         },
-        (error) => {
-          alert('GPS Error: ' + error.message);
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 0
-        }
+        (err) => alert('GPS Error: ' + err.message),
+        { enableHighAccuracy: true, maximumAge: 0 }
       );
-    } else {
-      alert('Geolocation is not supported by your browser.');
+    }
+
+    // Stop auto-centering if user drags the map manually
+    map.on('dragstart', () => { autoFollow = false; });
+
+    function recenter() {
+      if (userLat && userLng) {
+        autoFollow = true;
+        map.setView([userLat, userLng], 17);
+      }
+    }
+
+    function toggleLayer() {
+      if (isSatellite) {
+        map.removeLayer(satelliteLayer);
+        map.addLayer(streetLayer);
+      } else {
+        map.removeLayer(streetLayer);
+        map.addLayer(satelliteLayer);
+      }
+      isSatellite = !isSatellite;
+    }
+
+    // 3. Click Anywhere on Map to Route
+    map.on('click', (e) => {
+      if (!userLat || !userLng) return alert('Waiting for your GPS location...');
+      drawRoute(e.latlng.lat, e.latlng.lng, 'Pinned Destination');
+    });
+
+    // 4. Search Any Place by Name (Free OpenStreetMap Nominatim API)
+    async function searchPlace() {
+      const query = document.getElementById('search-input').value.trim();
+      if (!query) return;
+      document.getElementById('route-info').textContent = 'Searching...';
+
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+
+      if (data.length > 0) {
+        const destLat = parseFloat(data[0].lat);
+        const destLng = parseFloat(data[0].lon);
+        drawRoute(destLat, destLng, data[0].display_name.split(',')[0]);
+      } else {
+        document.getElementById('route-info').textContent = 'Place not found';
+      }
+    }
+
+    // Allow pressing Enter inside the search bar
+    document.getElementById('search-input').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') searchPlace();
+    });
+
+    // 5. Calculate & Draw Driving Route + Distance + ETA
+    function drawRoute(destLat, destLng, label) {
+      if (!userLat || !userLng) return;
+      clearRoute();
+      autoFollow = false;
+
+      routingControl = L.Routing.control({
+        waypoints: [L.latLng(userLat, userLng), L.latLng(destLat, destLng)],
+        routeWhileDragging: false,
+        addWaypoints: false,
+        lineOptions: { styles: [{ color: '#1a73e8', weight: 6 }] }
+      }).addTo(map);
+
+      routingControl.on('routesfound', (e) => {
+        const summary = e.routes[0].summary;
+        const km = (summary.totalDistance / 1000).toFixed(1);
+        const mins = Math.round(summary.totalTime / 60);
+        document.getElementById('route-info').innerHTML =
+          `<span class="highlight">${label}</span>: ${km} km (${mins} min)`;
+      });
+    }
+
+    function clearRoute() {
+      if (routingControl) {
+        map.removeControl(routingControl);
+        routingControl = null;
+      }
+      document.getElementById('route-info').textContent = 'Tap anywhere on map to get directions';
     }
   </script>
 </body>
