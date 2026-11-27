@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Live GPS Tracker</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    #map { height: 85vh; width: 100%; }
+    #dashboard {
+      height: 15vh; padding: 10px 20px; background: #111; color: #0f0;
+      display: flex; justify-content: space-around; align-items: center;
+      font-family: monospace; font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+  <div id="dashboard">
+    <div>LAT: <span id="lat">--</span></div>
+    <div>LNG: <span id="lng">--</span></div>
+    <div>SPEED: <span id="speed">0</span> km/h</div>
+    <div>ACCURACY: <span id="acc">--</span> m</div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([0, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let marker = null;
+    let accuracyCircle = null;
+    const pathCoords = [];
+    const pathLine = L.polyline([], { color: 'blue', weight: 4 }).addTo(map);
+
+    if ('geolocation' in navigator) {
+      navigator.geolocation.watchPosition(
+        (position) => {
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
+          const accuracy = position.coords.accuracy;
+          const speedKmh = position.coords.speed ? (position.coords.speed * 3.6).toFixed(1) : '0.0';
+
+          document.getElementById('lat').textContent = lat.toFixed(5);
+          document.getElementById('lng').textContent = lng.toFixed(5);
+          document.getElementById('speed').textContent = speedKmh;
+          document.getElementById('acc').textContent = Math.round(accuracy);
+
+          if (!marker) {
+            marker = L.marker([lat, lng]).addTo(map).bindPopup('You are here').openPopup();
+            accuracyCircle = L.circle([lat, lng], { radius: accuracy }).addTo(map);
+            map.setView([lat, lng], 16);
+          } else {
+            marker.setLatLng([lat, lng]);
+            accuracyCircle.setLatLng([lat, lng]).setRadius(accuracy);
+            map.panTo([lat, lng]);
+          }
+
+          pathCoords.push([lat, lng]);
+          pathLine.setLatLngs(pathCoords);
+        },
+        (error) => {
+          alert('GPS Error: ' + error.message);
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0
+        }
+      );
+    } else {
+      alert('Geolocation is not supported by your browser.');
+    }
+  </script>
+</body>
+</html>
