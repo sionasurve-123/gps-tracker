@@ -186,32 +186,55 @@
 
     // 4. Pick the CLOSEST matching place to your current GPS location
     async function searchPlace() {
-      const query = document.getElementById('search-input').value.trim();
-      if (!query) return;
+      const rawQuery = document.getElementById('search-input').value.trim();
+      if (!rawQuery) return;
       document.getElementById('route-info').textContent = 'Searching nearby...';
 
       const bias = (userLat && userLng) ? `&lat=${userLat}&lon=${userLng}` : '';
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}${bias}&limit=6`;
+      const queriesToTry = [
+        rawQuery,
+        (userLat && userLng) ? `${rawQuery}, Ulhasnagar, Maharashtra` : null
+      ].filter(Boolean);
 
-      try {
-        const res = await fetch(url);
-        const data = await res.json();
+      for (const q of queriesToTry) {
+        try {
+          const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}${bias}&limit=8`);
+          const data = await res.json();
 
-        if (data.features && data.features.length > 0) {
-          let bestPlace = data.features[0];
-          let bestDist = Infinity;
+          if (data.features && data.features.length > 0) {
+            let bestPlace = null;
+            let bestDist = Infinity;
 
-          if (userLat && userLng) {
             for (const f of data.features) {
               const fLng = f.geometry.coordinates[0];
               const fLat = f.geometry.coordinates[1];
-              const d = getDistanceKm(userLat, userLng, fLat, fLng);
+              const d = (userLat && userLng) ? getDistanceKm(userLat, userLng, fLat, fLng) : 0;
+
               if (d < bestDist) {
                 bestDist = d;
                 bestPlace = f;
               }
             }
+
+            // Reject accidental overseas matches when searching locally
+            if (bestPlace && (!userLat || bestDist <= 100)) {
+              const destLng = bestPlace.geometry.coordinates[0];
+              const destLat = bestPlace.geometry.coordinates[1];
+              const name = bestPlace.properties.name || rawQuery;
+              lastDest = { lat: destLat, lng: destLng, label: name };
+              calculateRoute(destLat, destLng, name, true);
+              return;
+            }
           }
+        } catch (err) {
+          document.getElementById('route-info').textContent = 'Search error — check internet';
+          return;
+        }
+      }
+
+      document.getElementById('route-info').textContent =
+        'Not in OpenStreetMap — zoom in and tap the spot on the map!';
+    }
 
           const destLng = bestPlace.geometry.coordinates[0];
           const destLat = bestPlace.geometry.coordinates[1];
