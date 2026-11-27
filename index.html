@@ -184,33 +184,48 @@
       calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, true);
     });
 
-    // 4. Smart Local Search (Photon API)
+    // 4. Pick the CLOSEST matching place to your current GPS location
     async function searchPlace() {
       const query = document.getElementById('search-input').value.trim();
       if (!query) return;
-      document.getElementById('route-info').textContent = 'Searching...';
+      document.getElementById('route-info').textContent = 'Searching nearby...';
 
       const bias = (userLat && userLng) ? `&lat=${userLat}&lon=${userLng}` : '';
-      const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}${bias}&limit=1`);
-      const data = await res.json();
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}${bias}&limit=6`;
 
-      if (data.features && data.features.length > 0) {
-        const p = data.features[0];
-        lastDest = {
-          lat: p.geometry.coordinates[1],
-          lng: p.geometry.coordinates[0],
-          label: p.properties.name || query
-        };
-        calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, true);
-      } else {
-        document.getElementById('route-info').textContent = 'Not found — tap on the map!';
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (data.features && data.features.length > 0) {
+          let bestPlace = data.features[0];
+          let bestDist = Infinity;
+
+          if (userLat && userLng) {
+            for (const f of data.features) {
+              const fLng = f.geometry.coordinates[0];
+              const fLat = f.geometry.coordinates[1];
+              const d = getDistanceKm(userLat, userLng, fLat, fLng);
+              if (d < bestDist) {
+                bestDist = d;
+                bestPlace = f;
+              }
+            }
+          }
+
+          const destLng = bestPlace.geometry.coordinates[0];
+          const destLat = bestPlace.geometry.coordinates[1];
+          const name = bestPlace.properties.name || bestPlace.properties.city || query;
+
+          lastDest = { lat: destLat, lng: destLng, label: name };
+          calculateRoute(destLat, destLng, name, true);
+        } else {
+          document.getElementById('route-info').textContent = 'Not in map data — tap the spot on the map!';
+        }
+      } catch (err) {
+        document.getElementById('route-info').textContent = 'Search error — check internet';
       }
     }
-
-    document.getElementById('search-input').addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') searchPlace();
-    });
-
     // 5. Calculate Route + Turn-by-Turn Instructions
     async function calculateRoute(destLat, destLng, label, fitMap) {
       if (!userLat || !userLng) return;
