@@ -1,33 +1,52 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>My Maps - Live GPS & Navigation</title>
+  <title>My Maps - Full Navigation</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
   <style>
     body { margin: 0; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
     #map { height: 100vh; width: 100%; }
 
-    /* Floating Google Maps-style Search Bar */
+    /* Top Container: Search + Travel Modes + Turn Banner */
+    #top-ui {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; width: 92%; max-width: 440px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+
     #search-box {
-      position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
-      z-index: 1000; display: flex; gap: 6px;
-      background: white; padding: 8px 12px; border-radius: 24px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.3); width: 90%; max-width: 420px;
+      display: flex; gap: 6px; background: white; padding: 8px 12px;
+      border-radius: 24px; box-shadow: 0 2px 10px rgba(0,0,0,0.3);
     }
-    #search-input {
-      border: none; outline: none; flex: 1; font-size: 15px; padding-left: 6px;
-    }
+    #search-input { border: none; outline: none; flex: 1; font-size: 14px; padding-left: 6px; }
     .btn {
       background: #1a73e8; color: white; border: none; border-radius: 18px;
-      padding: 6px 14px; font-weight: bold; cursor: pointer; font-size: 13px;
+      padding: 6px 12px; font-weight: bold; cursor: pointer; font-size: 12px;
     }
-    .btn:hover { background: #1557b0; }
 
-    /* Floating Controls (Recenter & Satellite Toggle) */
+    /* Travel Mode Selector Bar */
+    #modes {
+      display: flex; justify-content: space-between; background: white;
+      padding: 4px; border-radius: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+    .mode-btn {
+      flex: 1; border: none; background: transparent; padding: 6px 2px;
+      border-radius: 16px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .mode-btn.active { background: #1a73e8; color: white; }
+
+    /* Google-style Green Turn-by-Turn Banner */
+    #turn-banner {
+      display: none; background: #0f9d58; color: white; padding: 12px 16px;
+      border-radius: 14px; box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+      font-size: 16px; font-weight: bold; align-items: center; gap: 10px;
+    }
+    #turn-icon { font-size: 24px; }
+
+    /* Floating Controls */
     #controls {
-      position: absolute; bottom: 85px; right: 15px; z-index: 1000;
+      position: absolute; bottom: 80px; right: 15px; z-index: 1000;
       display: flex; flex-direction: column; gap: 8px;
     }
     .fab {
@@ -35,7 +54,7 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.3); font-size: 18px; cursor: pointer;
     }
 
-    /* Bottom Telemetry & Route Info Bar */
+    /* Bottom Telemetry Bar */
     #dashboard {
       position: absolute; bottom: 0; width: 100%; z-index: 1000;
       background: rgba(20, 20, 20, 0.92); color: #fff;
@@ -44,38 +63,50 @@
       font-size: 13px;
     }
     .highlight { color: #4fc3f7; font-weight: bold; }
-    .leaflet-routing-container { display: none; } /* Hides bulky default panel */
   </style>
 </head>
 <body>
 
-  <!-- Search Bar -->
-  <div id="search-box">
-    <input id="search-input" type="text" placeholder="Search place or click map to navigate..." />
-    <button class="btn" onclick="searchPlace()">Go</button>
-    <button class="btn" style="background:#555;" onclick="clearRoute()">Clear</button>
+  <div id="top-ui">
+    <!-- Search Bar -->
+    <div id="search-box">
+      <input id="search-input" type="text" placeholder="Search place or tap map..." />
+      <button class="btn" onclick="searchPlace()">Go</button>
+      <button class="btn" style="background:#555;" onclick="clearRoute()">Clear</button>
+    </div>
+
+    <!-- 6 Travel Modes -->
+    <div id="modes">
+      <button class="mode-btn active" onclick="setMode('car', this)">🚗 Car</button>
+      <button class="mode-btn" onclick="setMode('bike', this)">🏍️ Bike</button>
+      <button class="mode-btn" onclick="setMode('cycling', this)">🚲 Cycle</button>
+      <button class="mode-btn" onclick="setMode('walking', this)">🚶 Walk</button>
+      <button class="mode-btn" onclick="setMode('train', this)">🚆 Train</button>
+      <button class="mode-btn" onclick="setMode('plane', this)">✈️ Plane</button>
+    </div>
+
+    <!-- Turn-by-Turn Instruction Banner -->
+    <div id="turn-banner">
+      <span id="turn-icon">⬆️</span>
+      <span id="turn-text">Head straight</span>
+    </div>
   </div>
 
-  <!-- Map Canvas -->
   <div id="map"></div>
 
-  <!-- Floating Action Buttons -->
   <div id="controls">
-    <button class="fab" title="Switch Map / Satellite" onclick="toggleLayer()">🛰️</button>
-    <button class="fab" title="Recenter on Me" onclick="recenter()">🎯</button>
+    <button class="fab" title="Map / Satellite" onclick="toggleLayer()">🛰️</button>
+    <button class="fab" title="Recenter" onclick="recenter()">🎯</button>
   </div>
 
-  <!-- Bottom Live Bar -->
   <div id="dashboard">
     <div>Speed: <span id="speed" class="highlight">0.0</span> km/h</div>
-    <div id="route-info">Tap anywhere on map to get directions</div>
-    <div>Accuracy: <span id="acc" class="highlight">--</span> m</div>
+    <div id="route-info">Tap map or search to navigate</div>
+    <div>Acc: <span id="acc" class="highlight">--</span> m</div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
   <script>
-    // 1. Map Layers (Street vs. Satellite)
     const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '© OpenStreetMap'
     });
@@ -84,13 +115,15 @@
     });
 
     const map = L.map('map', { zoomControl: false, layers: [streetLayer] }).setView([0, 0], 2);
-    let isSatellite = false;
-
+    let isSatellite = false, autoFollow = true;
     let userLat = null, userLng = null;
-    let userMarker = null, accuracyCircle = null, routingControl = null;
-    let autoFollow = true;
+    let userMarker = null, accuracyCircle = null;
 
-    // 2. Live GPS Tracking
+    let currentMode = 'car';
+    let lastDest = null; // Stores { lat, lng, label } so switching modes recalculates instantly
+    let routeLine = null, destMarker = null;
+
+    // 1. Live GPS Watcher
     if ('geolocation' in navigator) {
       navigator.geolocation.watchPosition(
         (pos) => {
@@ -105,7 +138,7 @@
           if (!userMarker) {
             userMarker = L.circleMarker([userLat, userLng], {
               radius: 9, fillColor: '#1a73e8', color: '#fff', weight: 3, fillOpacity: 1
-            }).addTo(map).bindPopup('You');
+            }).addTo(map);
             accuracyCircle = L.circle([userLat, userLng], {
               radius: acc, color: '#1a73e8', fillOpacity: 0.12, weight: 1
             }).addTo(map);
@@ -115,90 +148,181 @@
             accuracyCircle.setLatLng([userLat, userLng]).setRadius(acc);
             if (autoFollow) map.panTo([userLat, userLng]);
           }
+
+          // Update live turn-by-turn navigation as you move
+          if (lastDest) calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, false);
         },
         (err) => alert('GPS Error: ' + err.message),
         { enableHighAccuracy: true, maximumAge: 0 }
       );
     }
 
-    // Stop auto-centering if user drags the map manually
     map.on('dragstart', () => { autoFollow = false; });
 
     function recenter() {
-      if (userLat && userLng) {
-        autoFollow = true;
-        map.setView([userLat, userLng], 17);
-      }
+      if (userLat && userLng) { autoFollow = true; map.setView([userLat, userLng], 17); }
     }
 
     function toggleLayer() {
-      if (isSatellite) {
-        map.removeLayer(satelliteLayer);
-        map.addLayer(streetLayer);
-      } else {
-        map.removeLayer(streetLayer);
-        map.addLayer(satelliteLayer);
-      }
+      map.removeLayer(isSatellite ? satelliteLayer : streetLayer);
+      map.addLayer(isSatellite ? streetLayer : satelliteLayer);
       isSatellite = !isSatellite;
     }
 
-    // 3. Click Anywhere on Map to Route
+    // 2. Switch Travel Modes
+    function setMode(mode, btn) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (lastDest) calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, true);
+    }
+
+    // 3. Tap Map to Set Destination
     map.on('click', (e) => {
-      if (!userLat || !userLng) return alert('Waiting for your GPS location...');
-      drawRoute(e.latlng.lat, e.latlng.lng, 'Pinned Destination');
+      if (!userLat || !userLng) return alert('Waiting for GPS lock...');
+      lastDest = { lat: e.latlng.lat, lng: e.latlng.lng, label: 'Pinned Spot' };
+      calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, true);
     });
 
-    // 4. Search Any Place by Name (Free OpenStreetMap Nominatim API)
+    // 4. Smart Local Search (Photon API)
     async function searchPlace() {
       const query = document.getElementById('search-input').value.trim();
       if (!query) return;
       document.getElementById('route-info').textContent = 'Searching...';
 
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+      const bias = (userLat && userLng) ? `&lat=${userLat}&lon=${userLng}` : '';
+      const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}${bias}&limit=1`);
       const data = await res.json();
 
-      if (data.length > 0) {
-        const destLat = parseFloat(data[0].lat);
-        const destLng = parseFloat(data[0].lon);
-        drawRoute(destLat, destLng, data[0].display_name.split(',')[0]);
+      if (data.features && data.features.length > 0) {
+        const p = data.features[0];
+        lastDest = {
+          lat: p.geometry.coordinates[1],
+          lng: p.geometry.coordinates[0],
+          label: p.properties.name || query
+        };
+        calculateRoute(lastDest.lat, lastDest.lng, lastDest.label, true);
       } else {
-        document.getElementById('route-info').textContent = 'Place not found';
+        document.getElementById('route-info').textContent = 'Not found — tap on the map!';
       }
     }
 
-    // Allow pressing Enter inside the search bar
     document.getElementById('search-input').addEventListener('keypress', (e) => {
       if (e.key === 'Enter') searchPlace();
     });
 
-    // 5. Calculate & Draw Driving Route + Distance + ETA
-    function drawRoute(destLat, destLng, label) {
+    // 5. Calculate Route + Turn-by-Turn Instructions
+    async function calculateRoute(destLat, destLng, label, fitMap) {
       if (!userLat || !userLng) return;
-      clearRoute();
-      autoFollow = false;
 
-      routingControl = L.Routing.control({
-        waypoints: [L.latLng(userLat, userLng), L.latLng(destLat, destLng)],
-        routeWhileDragging: false,
-        addWaypoints: false,
-        lineOptions: { styles: [{ color: '#1a73e8', weight: 6 }] }
-      }).addTo(map);
+      if (routeLine) map.removeLayer(routeLine);
+      if (destMarker) map.removeLayer(destMarker);
 
-      routingControl.on('routesfound', (e) => {
-        const summary = e.routes[0].summary;
-        const km = (summary.totalDistance / 1000).toFixed(1);
-        const mins = Math.round(summary.totalTime / 60);
+      destMarker = L.marker([destLat, destLng]).addTo(map).bindPopup(label);
+      const banner = document.getElementById('turn-banner');
+
+      // Direct line modes: Train & Aeroplane
+      if (currentMode === 'train' || currentMode === 'plane') {
+        const km = getDistanceKm(userLat, userLng, destLat, destLng);
+        const speedKmh = currentMode === 'plane' ? 800 : 45;
+        const mins = Math.max(1, Math.round((km / speedKmh) * 60));
+
+        routeLine = L.polyline([[userLat, userLng], [destLat, destLng]], {
+          color: currentMode === 'plane' ? '#e91e63' : '#ff9800',
+          weight: 5,
+          dashArray: '10, 10'
+        }).addTo(map);
+
+        banner.style.display = 'flex';
+        document.getElementById('turn-icon').textContent = currentMode === 'plane' ? '✈️' : '🚆';
+        document.getElementById('turn-text').textContent =
+          currentMode === 'plane'
+            ? `Fly direct ${km.toFixed(1)} km to ${label}`
+            : `Direct rail path (${km.toFixed(1)} km) to ${label}`;
+
         document.getElementById('route-info').innerHTML =
-          `<span class="highlight">${label}</span>: ${km} km (${mins} min)`;
-      });
+          `<span class="highlight">${label}</span>: ${km.toFixed(1)} km (${formatTime(mins)})`;
+
+        if (fitMap) map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+        return;
+      }
+
+      // Road & Path modes via OSRM (Car, Bike, Cycling, Walking)
+      const profileMap = { car: 'driving', bike: 'driving', cycling: 'cycling', walking: 'walking' };
+      const profile = profileMap[currentMode];
+      const url = `https://router.project-osrm.org/route/v1/${profile}/${userLng},${userLat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true`;
+
+      const res = await fetch(url);
+      const data = await res.json();
+
+      if (data.routes && data.routes.length > 0) {
+        const route = data.routes[0];
+        const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        routeLine = L.polyline(coords, { color: '#1a73e8', weight: 6 }).addTo(map);
+
+        const km = (route.distance / 1000).toFixed(1);
+        // Adjust motorbike speed slightly faster in traffic than car
+        let durationSec = route.duration;
+        if (currentMode === 'bike') durationSec *= 0.85;
+        const mins = Math.max(1, Math.round(durationSec / 60));
+
+        document.getElementById('route-info').innerHTML =
+          `<span class="highlight">${label}</span>: ${km} km (${formatTime(mins)})`;
+
+        // Extract the next turn instruction (e.g., "Turn left in 200 m")
+        const steps = route.legs[0].steps;
+        if (steps && steps.length > 0) {
+          const nextStep = steps.length > 1 ? steps[1] : steps[0];
+          const distToTurn = Math.round(steps[0].distance);
+          const instruction = formatInstruction(nextStep.maneuver, distToTurn);
+          banner.style.display = 'flex';
+          document.getElementById('turn-icon').textContent = getTurnIcon(nextStep.maneuver.modifier);
+          document.getElementById('turn-text').textContent = instruction;
+        }
+
+        if (fitMap) map.fitBounds(routeLine.getBounds(), { padding: [60, 60] });
+      }
+    }
+
+    function formatInstruction(maneuver, meters) {
+      const mod = maneuver.modifier ? maneuver.modifier.replace('-', ' ') : 'straight';
+      const distText = meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} meters`;
+      if (maneuver.type === 'arrive') return `Arrive at destination in ${distText}`;
+      return `Turn ${mod} in ${distText}`;
+    }
+
+    function getTurnIcon(modifier) {
+      if (!modifier) return '⬆️';
+      if (modifier.includes('left')) return '⬅️';
+      if (modifier.includes('right')) return '➡️';
+      if (modifier.includes('uturn')) return '↩️';
+      return '⬆️';
+    }
+
+    function formatTime(mins) {
+      if (mins < 60) return `${mins} min`;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `${h} hr ${m} min`;
+    }
+
+    // Haversine formula for Train & Aeroplane straight-line distance
+    function getDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon/2) * Math.sin(dLon/2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     function clearRoute() {
-      if (routingControl) {
-        map.removeControl(routingControl);
-        routingControl = null;
-      }
-      document.getElementById('route-info').textContent = 'Tap anywhere on map to get directions';
+      lastDest = null;
+      if (routeLine) map.removeLayer(routeLine);
+      if (destMarker) map.removeLayer(destMarker);
+      document.getElementById('turn-banner').style.display = 'none';
+      document.getElementById('route-info').textContent = 'Tap map or search to navigate';
     }
   </script>
 </body>
